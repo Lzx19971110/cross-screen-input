@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>语音输入</title>
+<!-- 把下面 IP 改成你电脑的局域网 IP；本地打开会自动跳到在线页，方便添加到主屏幕 -->
+<script>const PC = "http://192.168.1.100:8765";
+if (location.protocol === "file:") location.replace(PC + "/");</script>
+<style>
+html,body{margin:0;height:100%;background:#111;color:#fff;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px}
+#btn{width:260px;height:260px;border-radius:50%;border:0;background:#c62828;color:#fff;font-size:30px;font-weight:bold}
+#btn.on{background:#1a9d3c}
+</style>
+</head>
+<body>
+<button id="btn">点一下说话</button>
+<div id="st">● 待命</div>
+<script>
+const b=document.getElementById('btn'),st=document.getElementById('st');
+b.onclick=()=>fetch(PC+'/arm',{method:'POST'});
+async function poll(){try{
+  const j=await(await fetch(PC+'/status')).json();
+  if(j.listening){b.classList.add('on');b.textContent='听写中…';st.textContent='● 听写中'}
+  else{b.classList.remove('on');b.textContent='点一下说话';st.textContent='● 待命'}
+}catch(e){st.textContent='连不上电脑'}}
+setInterval(poll,300);poll();
+</script>
+</body>
+</html>

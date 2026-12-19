@@ -1,0 +1,8 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+voice_type.log
+deepseek_key.txt
+.env
+*.zip

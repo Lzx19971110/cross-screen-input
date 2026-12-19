@@ -1,0 +1,3 @@
+sounddevice
+httpx
+pywin32
