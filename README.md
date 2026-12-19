@@ -32,6 +32,34 @@
 电脑按 Alt+S ───────────────────────┴→ 走上面同一条流程
 ```
 
+## 模块怎么配合（给人看的）
+
+整个工具从下到上分四层，每一层只做一件事：
+
+1. 声音通道层：手机 MicYou App 用手机麦克风采集，通过 Wi-Fi 发给电脑上的 `micyou.exe`，电脑端把它写进虚拟声卡 `Steam Streaming Microphone`，Windows 默认输入设备就设成它。这层把手机变成电脑能直接录的麦克风，MicYou 是第三方软件，不包含在本仓库里，需要手机和电脑两端都装。
+
+2. 运行环境层：安装脚本建出的 `.venv` 是独立 Python 环境，装着四个依赖。`sounddevice` 打开默认麦克风读 16k 单声道 PCM；`sherpa-onnx` 负责本地模型推理；`pywin32` 负责 Alt+S 全局热键、单实例互斥、剪贴板粘贴和回车；`httpx` 是切回 DeepSeek 云端时才用的网络客户端。红绿灯浮标用 Python 自带的 tkinter。独立环境的好处是不依赖系统 Python，也不受其他项目影响。
+
+3. 模型层：`models/sensevoice-small/` 里只有两个文件，`model.int8.onnx` 是量化后的语音识别权重，`tokens.txt` 是词表。它只负责把声音转成带标点的文字，不联网、不整理、零费用；如果引擎切到 `deepseek`，这一层不参与，改由网络请求完成。模型体积大，所以不进 git，由安装脚本或手动命令下载。
+
+4. 程序层：`voice_type.py` 是总调度，管热键、手机按钮网页（8765 端口）、红绿灯、粘贴回车和引擎选择；`voice_mcp.py` 负责录音和读取云端 Key；`local_vad.py` 负责断句；`local_stt.py` 封装本地 SenseVoice 和 DeepSeek 两种转写；`stt_engine.txt` 决定走哪条转写路线。
+
+一次完整调用的顺序：
+
+```
+你说一句话
+  → 手机 MicYou App
+  → 电脑 micyou.exe → Steam Streaming Microphone
+  → voice_type.py 录音（16k 单声道）
+  → local_vad.py 能量断句（开口 90ms，静音 1.5s 收尾）
+  → stt_engine.txt 选引擎
+  → local_stt.py 转文字（本地 SenseVoice 约 0.3s / DeepSeek 云端约 2.5s）
+  → voice_type.py 写剪贴板、粘贴、回车
+  → 红绿灯回待命，voice_type.log 记下引擎名和耗时
+```
+
+读代码建议顺序：先看 `install.ps1` 了解装了什么，再看 `voice_type.py` 看主循环和触发方式，然后看 `local_stt.py` 看两种转写引擎，最后看 `local_vad.py` 看断句规则。
+
 ## 文件
 
 - `voice_type.py`：主程序（热键、手机按钮网页、红绿灯浮标、粘贴回车、引擎选择）
