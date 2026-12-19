@@ -1,6 +1,8 @@
 # One-click setup for 跨屏输入 (Windows PowerShell 5+ / 7+)
-# Usage: powershell -ExecutionPolicy Bypass -File .\install.ps1 -ApiKey "sk-..." [-PipIndex "https://pypi.tuna.tsinghua.edu.cn/simple"]
+# Usage: powershell -ExecutionPolicy Bypass -File .\install.ps1 [-Engine deepseek|sensevoice] [-ApiKey "sk-..."] [-PipIndex "https://pypi.tuna.tsinghua.edu.cn/simple"]
 param(
+    [ValidateSet("deepseek", "sensevoice")]
+    [string]$Engine = "deepseek",
     [string]$ApiKey = "",
     [string]$PipIndex = ""
 )
@@ -41,15 +43,32 @@ if ($PipIndex) { $pipArgs += @("-i", $PipIndex) }
 & $venvPy @pipArgs
 if ($LASTEXITCODE -ne 0) { throw "pip install failed." }
 
-$keyFile = Join-Path $PSScriptRoot "deepseek_key.txt"
-if ($ApiKey) {
-    Set-Content -LiteralPath $keyFile -Value $ApiKey.Trim() -NoNewline -Encoding ascii
-    Write-Host "Saved DeepSeek key to deepseek_key.txt (gitignored)."
-} elseif (-not (Test-Path $keyFile) -and -not $env:DEEPSEEK_API_KEY) {
-    $entered = Read-Host "DeepSeek API Key (or press Enter to configure later)"
-    if ($entered) {
-        Set-Content -LiteralPath $keyFile -Value $entered.Trim() -NoNewline -Encoding ascii
+Set-Content -LiteralPath (Join-Path $PSScriptRoot "stt_engine.txt") -Value $Engine -Encoding ascii
+
+if ($Engine -eq "sensevoice") {
+    $modelDir = Join-Path $PSScriptRoot "models\sensevoice-small"
+    New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+    $base = "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
+    foreach ($name in @("model.int8.onnx", "tokens.txt")) {
+        $dst = Join-Path $modelDir $name
+        if (-not (Test-Path -LiteralPath $dst)) {
+            Write-Host "Downloading $name ..."
+            & curl.exe -L --retry 3 --fail -o $dst "$base/$name"
+            if ($LASTEXITCODE -ne 0) { throw "Download failed: $name" }
+        }
+    }
+    Write-Host "SenseVoice model ready (models\sensevoice-small)."
+} else {
+    $keyFile = Join-Path $PSScriptRoot "deepseek_key.txt"
+    if ($ApiKey) {
+        Set-Content -LiteralPath $keyFile -Value $ApiKey.Trim() -NoNewline -Encoding ascii
         Write-Host "Saved DeepSeek key to deepseek_key.txt (gitignored)."
+    } elseif (-not (Test-Path $keyFile) -and -not $env:DEEPSEEK_API_KEY) {
+        $entered = Read-Host "DeepSeek API Key (or press Enter to configure later)"
+        if ($entered) {
+            Set-Content -LiteralPath $keyFile -Value $entered.Trim() -NoNewline -Encoding ascii
+            Write-Host "Saved DeepSeek key to deepseek_key.txt (gitignored)."
+        }
     }
 }
 

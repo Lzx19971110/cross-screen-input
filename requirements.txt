@@ -1,3 +1,4 @@
 sounddevice
 httpx
 pywin32
+sherpa-onnx

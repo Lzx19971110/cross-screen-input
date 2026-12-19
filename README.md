@@ -2,7 +2,7 @@
 
 手机当无线麦克风，电脑任意输入框光标处直接出字。
 
-不需要额外买麦克风，手机和电脑在同一个 Wi-Fi 下，手机点一下按钮、对着手机说话，文字就出现在电脑光标处。无账号、无遥测、无中继服务器，代码全部可读，只把音频发给 DeepSeek 官方语音识别接口换文字。
+不需要额外买麦克风，手机和电脑在同一个 Wi-Fi 下，手机点一下按钮、对着手机说话，文字就出现在电脑光标处。无账号、无遥测、无中继服务器，代码全部可读。转文字支持两种引擎：本机 SenseVoice-Small 小模型（零费用、离线）或 DeepSeek 官方语音识别接口（需 Key）。
 
 ## 功能
 
@@ -11,6 +11,7 @@
 - 屏幕底部红绿灯浮标：红灯待命，绿灯听写中
 - 自动断句、转写，自动粘贴到当前前台输入框并回车（`--no-enter` 可只粘贴不回车）
 - 一次听一句，说完自动回待命
+- 双转写引擎：本地 SenseVoice-Small（约 228MB int8 模型，CPU 上一句约 0.3 秒，离线零费用）或 DeepSeek 云端，改 `stt_engine.txt` 切换
 
 ## 流程
 
@@ -19,7 +20,7 @@
   → 电脑 MicYou 服务写入虚拟麦克风 Steam Streaming Microphone
   → voice_type.py 录默认麦克风（16k 单声道）
   → EnergyVAD 断句（开口 90ms 开始，静音 1.5s 结束，单句最长 110s）
-  → DeepSeek ASR 转文字
+  → local_stt.py 转文字（本地 SenseVoice 或 DeepSeek，由 stt_engine.txt 选择）
   → 剪贴板粘贴到当前前台输入框 + 回车
   → 红绿灯回红灯待命
 ```
@@ -33,10 +34,12 @@
 
 ## 文件
 
-- `voice_type.py`：主程序（热键、手机按钮网页、红绿灯浮标、粘贴回车）
+- `voice_type.py`：主程序（热键、手机按钮网页、红绿灯浮标、粘贴回车、引擎选择）
 - `voice_mcp.py`：录音、断句调用、读取 DeepSeek Key
 - `local_vad.py`：Energy VAD 断句
-- `local_stt.py`：DeepSeek ASR 转写
+- `local_stt.py`：两种转写封装（本地 SenseVoice-Small 和 DeepSeek ASR）
+- `stt_engine.txt`：转写引擎开关，写 `sensevoice` 或 `deepseek`
+- `models/sensevoice-small/`：本地模型存放处（需下载，仅 `model.int8.onnx` 和 `tokens.txt` 两个文件，不进 git）
 - `手机语音按钮.html`：手机按钮页（改成电脑 IP 后可发给手机打开）
 - `icon.png`：手机图标
 - `requirements.txt`：Python 依赖
@@ -49,14 +52,20 @@
 - Windows 10/11（Windows 11 + Python 3.13 实测）
 - Python 3.10+（需要自带 tkinter）
 - 手机和电脑安装 MicYou（手机端把声音通过 Wi-Fi 发给电脑，电脑端写入虚拟麦克风）
-- DeepSeek API Key：在 platform.deepseek.com 申请，按用量计费
+- 转写引擎二选一：本地 SenseVoice-Small（下载约 228MB 模型，不需要 Key、不需要联网）；或 DeepSeek API Key（在 platform.deepseek.com 申请，按用量计费）
 
 ## 安装
 
-一键安装（PowerShell）：
+一键安装（PowerShell），默认 DeepSeek：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -ApiKey "你的Key"
+```
+
+本地离线模式（自动下载 SenseVoice 模型、不要求 Key）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Engine sensevoice
 ```
 
 国内网络可加 `-PipIndex https://pypi.tuna.tsinghua.edu.cn/simple`。也可以手动安装：
@@ -66,9 +75,18 @@ pip install -r requirements.txt
 python voice_type.py --check
 ```
 
-看到 `ok: key and mic ready` 说明环境和麦克风就绪。
+看到 `ok: deepseek:asr and mic ready` 或 `ok: sensevoice:small and mic ready` 说明环境和麦克风就绪。
 
-配置 DeepSeek Key 二选一：
+本地模型手动下载（放进 `models/sensevoice-small/`，只需要两个文件）：
+
+```powershell
+New-Item -ItemType Directory -Force models\sensevoice-small | Out-Null
+curl.exe -L -o models\sensevoice-small\model.int8.onnx https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx
+curl.exe -L -o models\sensevoice-small\tokens.txt https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt
+Set-Content stt_engine.txt sensevoice
+```
+
+切回云端把 `stt_engine.txt` 改成 `deepseek`，改完重启 `voice_type.py` 生效。DeepSeek Key 二选一：
 
 1. 设置环境变量 `DEEPSEEK_API_KEY`
 2. 在程序目录新建 `deepseek_key.txt`，内容只写 Key（不要提交到 git）
@@ -99,16 +117,16 @@ pythonw voice_type.py
 2. 按 `Alt+S` 或点手机桌面上的“语音输入”图标，底部红灯变绿
 3. 说话，停顿 1.5 秒自动断句并粘贴回车，说完自动回红灯
 4. `python voice_type.py --no-enter` 只粘贴不自动回车
-5. 日志在程序目录 `voice_type.log`
+5. 日志在程序目录 `voice_type.log`，会记下引擎名和转写耗时，如 `你说（sensevoice:small 300ms）: ...`；本地模型启动加载约 2 秒、常驻内存约 350MB
 
 修改热键：`voice_type.py` 里 `HOTKEY = (win32con.VK_MENU, ord("S"))`（`VK_MENU` 是 Alt）。
 
 ## 隐私与费用
 
-- 音频只发给 DeepSeek 官方 ASR 接口，不保存音频；本机日志只记识别出的文字
+- 本地模式：音频不出电脑、零费用；云端模式：音频只发给 DeepSeek 官方 ASR 接口，按音频时长计费，每句约几厘钱；两种模式都不保存音频，本机日志只记识别出的文字
 - 无账号、无统计、无中继服务器
-- Python 依赖只有 sounddevice、httpx、pywin32，界面用标准库 tkinter
-- 费用按 DeepSeek 官方价格、按音频时长计费，每句约几厘钱
+- Python 依赖只有 sounddevice、httpx、pywin32、sherpa-onnx，界面用标准库 tkinter
+- 本地模型为 SenseVoice-Small（FunAudioLLM / Alibaba），通过 sherpa-onnx 运行
 
 ## 常见问题
 
@@ -117,6 +135,9 @@ pythonw voice_type.py
 - 按了热键没反应：热键可能被其他软件占用，改 `HOTKEY`
 - 电脑 IP 变了：改 `手机语音按钮.html` 里的 IP，并在手机上重新添加到主屏幕；建议路由器给电脑固定 IP
 - 前台是桌面或任务栏时不会粘贴，先点一下目标输入框
+- 本地模式报缺少模型文件：确认 `models/sensevoice-small/` 里有 `model.int8.onnx` 和 `tokens.txt`，或重新运行 `install.ps1 -Engine sensevoice`
+- 本地模式中英混说的英文专有名词准确率不如云端，英文多的场合可把 `stt_engine.txt` 改成 `deepseek`
+- 本地模型偶发静音吐单字：正常流程有 VAD 过滤，环境噪声误触发时可忽略或改用云端
 
 ## 授权
 

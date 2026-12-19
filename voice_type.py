@@ -1,7 +1,8 @@
-"""语音打字：手机 MicYou 说话 -> DeepSeek 转文字 -> 粘贴并回车到当前前台窗口。"""
+"""语音打字：手机 MicYou 说话 -> 转文字（DeepSeek 或本地 SenseVoice）-> 粘贴并回车到当前前台窗口。"""
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 import time
 from pathlib import Path
@@ -15,6 +16,20 @@ import win32gui
 from voice_mcp import RATE, DeepSeekTranscription, _api_key, _record
 
 LOG = Path(__file__).with_name("voice_type.log")
+ENGINE_FILE = Path(__file__).with_name("stt_engine.txt")
+MODEL_DIR = Path(__file__).with_name("models") / "sensevoice-small"
+
+
+def _make_stt():
+    """转写引擎：环境变量 VOICE_STT 优先，其次 stt_engine.txt（deepseek / sensevoice），默认 deepseek。"""
+    engine = os.environ.get("VOICE_STT", "").strip().lower()
+    if not engine and ENGINE_FILE.exists():
+        engine = ENGINE_FILE.read_text(encoding="utf-8").strip().lower()
+    if engine in ("sensevoice", "sensevoice-small", "local"):
+        from local_stt import SenseVoiceTranscription
+
+        return SenseVoiceTranscription(MODEL_DIR)
+    return DeepSeekTranscription(_api_key(), "https://api.deepseek.com")
 # 桌面、任务栏这类不是输入位置的前台窗口，不要往里粘字
 _NOT_INPUT = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
 
@@ -227,14 +242,14 @@ def _start_indicator() -> None:
 
 def main(enter: bool = True) -> None:
     global _TOGGLE_EVENT
-    stt = DeepSeekTranscription(_api_key(), "https://api.deepseek.com")
+    stt = _make_stt()
     toggle_event = win32event.CreateEvent(None, False, "--arm" in sys.argv, TOGGLE_EVENT)
     _TOGGLE_EVENT = toggle_event
     _start_indicator()
     import threading
 
     threading.Thread(target=_phone_thread, daemon=True).start()
-    _log_print(time.strftime("%Y-%m-%d %H:%M:%S"), f"语音打字已启动，常驻后台（Alt+S 或 http://{_lan_ip()}:{PHONE_PORT}/ 听一句）")
+    _log_print(time.strftime("%Y-%m-%d %H:%M:%S"), f"语音打字已启动（引擎 {stt.name}），常驻后台（Alt+S 或 http://{_lan_ip()}:{PHONE_PORT}/ 听一句）")
     while True:
         _wait_trigger(toggle_event)
         _INDICATOR["listening"] = True
@@ -256,7 +271,7 @@ def main(enter: bool = True) -> None:
             if not _input_focused():
                 _log_print(time.strftime("%Y-%m-%d %H:%M:%S"), f"忽略（前台不是输入框）: {text}")
                 continue
-            _log_print(time.strftime("%Y-%m-%d %H:%M:%S"), f"你说: {text}")
+            _log_print(time.strftime("%Y-%m-%d %H:%M:%S"), f"你说（{stt.name} {stt.last_ms:.0f}ms）: {text}")
             try:
                 type_text(text, enter=enter)
             except Exception as exc:  # 剪贴板被占等情况不能把常驻进程打死
@@ -267,9 +282,10 @@ def main(enter: bool = True) -> None:
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
-        assert _api_key().startswith("sk-") and len(_api_key()) > 20
+        stt = _make_stt()
+        assert not stt.key_missing, "API key 缺失"
         assert _record(0.3) is None
-        print("ok: key and mic ready")
+        print(f"ok: {stt.name} and mic ready")
     else:
         # 后台常驻：pythonw 启动时没有 stdout，日志写文件
         if sys.stdout is None:

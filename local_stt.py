@@ -1,6 +1,7 @@
-"""独立的 DeepSeek 语音转文字封装（从 freefall 抽出来，无外部项目依赖）。"""
+"""语音转文字封装：DeepSeek 云端 ASR 和本地 SenseVoice 小模型，二选一。"""
 from __future__ import annotations
 
+import array
 import io
 import time
 import wave
@@ -64,3 +65,47 @@ class DeepSeekTranscription:
         if resp.status_code >= 400:
             raise RuntimeError(f"STT HTTP {resp.status_code}: {resp.text[:200]}")
         return (resp.json().get("text") or "").strip()
+
+
+class SenseVoiceTranscription:
+    """本地 SenseVoice-Small（int8 ONNX）；只识别，不联网，不整理。"""
+
+    SAMPLE_RATE = 16000
+
+    def __init__(self, model_dir, num_threads: int = 4, use_itn: bool = True):
+        from pathlib import Path
+
+        import sherpa_onnx
+
+        model = Path(model_dir) / "model.int8.onnx"
+        tokens = Path(model_dir) / "tokens.txt"
+        if not model.exists() or not tokens.exists():
+            raise RuntimeError(f"缺少 SenseVoice 模型文件: {model_dir}")
+        self.name = "sensevoice:small"
+        self.last_ms = 0.0
+        self._rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+            model=str(model),
+            tokens=str(tokens),
+            num_threads=num_threads,
+            use_itn=use_itn,
+        )
+
+    @property
+    def key_missing(self) -> bool:
+        return False
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        if rate != self.SAMPLE_RATE:
+            raise RuntimeError(f"SenseVoice 需要 {self.SAMPLE_RATE} Hz 音频，收到 {rate} Hz")
+        t0 = time.perf_counter()
+        mono = array.array("h")
+        mono.frombytes(pcm)
+        if not mono:
+            self.last_ms = (time.perf_counter() - t0) * 1000
+            return ""
+        samples = array.array("f", (v / 32768.0 for v in mono))
+        stream = self._rec.create_stream()
+        stream.accept_waveform(self.SAMPLE_RATE, samples)
+        self._rec.decode_stream(stream)
+        self.last_ms = (time.perf_counter() - t0) * 1000
+        return (stream.result.text or "").strip()

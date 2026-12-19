@@ -1,4 +1,4 @@
-"""录音、断句、转写公共函数：默认麦克风 -> VAD 断句 -> DeepSeek ASR 转文字。"""
+"""录音、断句、转写公共函数：默认麦克风 -> VAD 断句 -> 转文字。"""
 from __future__ import annotations
 
 import os

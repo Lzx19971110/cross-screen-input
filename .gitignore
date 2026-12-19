@@ -6,3 +6,4 @@ voice_type.log
 deepseek_key.txt
 .env
 *.zip
+models/
